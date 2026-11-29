@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../css/styles.css">
+<style>body{padding:8px}.g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.g div{background:var(--card);border-radius:12px;aspect-ratio:200/130}.g p{font-size:10px;color:var(--muted)}</style>
+<div class="g" id="g"></div>
+<script type="module">
+import { ANIMS, mountFigure } from '../js/figure.js';
+const g=document.getElementById('g');
+for (const id of Object.keys(ANIMS)) { const w=document.createElement('section'); const b=document.createElement('div'); w.append(b); w.insertAdjacentHTML('beforeend',`<p>${id}</p>`); g.append(w); mountFigure(b,id,null,{still:true}); }
+</script>

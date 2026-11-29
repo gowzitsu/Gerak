@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gerak</title>
+  <meta name="description" content="Latihan tanpa alat: sesi penuh atau kilat, level otomatis naik, catatan progres.">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Gerak">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <main id="view" tabindex="-1"></main>
+  <div id="player" hidden></div>
+  <nav id="tabs" aria-label="Menu utama">
+    <a href="#today" data-tab="today"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Hari ini</span></a>
+    <a href="#roadmap" data-tab="roadmap"><svg viewBox="0 0 24 24"><path d="M4 5h4v14H4zM10 9h4v10h-4zM16 3h4v16h-4z"/></svg><span>Roadmap</span></a>
+    <a href="#progress" data-tab="progress"><svg viewBox="0 0 24 24"><path d="M3 18l6-6 4 4 8-9" fill="none" stroke-width="2.4"/></svg><span>Progres</span></a>
+    <a href="#moves" data-tab="moves"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.6"/><path d="M12 8v7M7 11l5-2 5 2M9 21l3-6 3 6" fill="none" stroke-width="2.2"/></svg><span>Gerakan</span></a>
+    <a href="#settings" data-tab="settings"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zm8 3.5l2-1.5-2-3.5-2.4.8a7 7 0 00-1.7-1L15.5 4h-4l-.4 2.8a7 7 0 00-1.7 1L7 7 5 10.5 7 12l-2 1.5L7 17l2.4-.8a7 7 0 001.7 1l.4 2.8h4l.4-2.8a7 7 0 001.7-1L20 17l2-3.5z"/></svg><span>Setelan</span></a>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

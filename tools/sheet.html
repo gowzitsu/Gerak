@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Contact sheet animasi</title>
+<link rel="stylesheet" href="../css/styles.css">
+<style>
+  body { background: #fff; color: #111; font: 11px sans-serif; margin: 6px; }
+  .row { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid #ddd; }
+  .row b { width: 90px; }
+  .row svg { width: 150px; height: 98px; border: 1px solid #eee; }
+  .fig polyline { stroke: #111; }
+  .fig-head { fill: #111; }
+</style>
+<div id="out"></div>
+<script type="module">
+  import { ANIMS, timeline, solve } from '../js/figure.js';
+  const NS = 'http://www.w3.org/2000/svg';
+  const only = new URLSearchParams(location.search).get('a');
+  const out = document.getElementById('out');
+  for (const id of Object.keys(ANIMS)) {
+    if (only && !only.split(',').includes(id)) continue;
+    const tl = timeline(id);
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<b>${id}</b>`;
+    for (const f of tl.frames.slice(0, 5)) {
+      const s = solve(f.pose);
+      const p = (...a) => a.map((q) => q.join(',')).join(' ');
+      let props = '';
+      for (const pr of tl.props) {
+        if (pr.box) props += `<rect x="${pr.box[0]}" y="${pr.box[1]}" width="${pr.box[2]}" height="${pr.box[3]}" fill="#ccc"/>`;
+        if (pr.wall) props += `<rect x="${pr.wall}" y="6" width="8" height="112" fill="#ccc"/>`;
+      }
+      row.insertAdjacentHTML('beforeend', `<svg viewBox="0 0 200 130">${props}
+        <line x1="0" y1="118" x2="200" y2="118" stroke="#999"/>
+        <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="${p(s.sh, ...s.arm2)}" stroke="#9ab"/>
+        <polyline points="${p(s.hip, ...s.leg2)}" stroke="#9ab"/>
+        <polyline points="${p(s.hip, ...s.leg)}" stroke="#135"/>
+        <polyline points="${p(s.hip, s.sh)}" stroke="#135"/>
+        <polyline points="${p(s.sh, ...s.arm)}" stroke="#c40"/></g>
+        <circle cx="${s.head[0]}" cy="${s.head[1]}" r="7" fill="#135"/></svg>`);
+    }
+    out.appendChild(row);
+  }
+  document.title = 'done';
+</script>
