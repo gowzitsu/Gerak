@@ -1,5 +1,5 @@
 // Aturan progressive overload. Semua fungsi murni (tanpa DOM/storage) biar gampang dites.
-import { PATTERNS, START_LEVEL, levelDef, maxLevel } from './exercises.js';
+import { PATTERNS, START_LEVEL, levelDef, maxLevel, isDb, loadText } from './exercises.js';
 
 export const FEELS = {
   gampang: { label: 'Gampang', hint: 'Masih sisa ≥4' },
@@ -17,17 +17,104 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 export function initState(pattern) {
   const level = START_LEVEL[pattern] ?? 1;
-  return { level, target: levelDef(pattern, level).range[0], cal: true, stall: 0 };
+  const st = { level, target: levelDef(pattern, level).range[0], cal: true, stall: 0 };
+  if (isDb(pattern)) st.kg = PATTERNS[pattern].kg0;
+  return st;
 }
 
 export function initLevels() {
   return Object.fromEntries(Object.keys(PATTERNS).map((p) => [p, initState(p)]));
 }
 
+// ---------- progresi beban (program dumbbell) ----------
+// opts: kgStep = kenaikan plat per dumbbell, maxKg = batas dumbbell, minKg = beban paling ringan.
+export const DB_OPTS = { kgStep: 1, maxKg: 10, minKg: 1 };
+const rk = (kg) => Math.round(kg * 100) / 100;
+
+export function setKg(state, kg, opts = DB_OPTS) {
+  const o = { ...DB_OPTS, ...opts };
+  return { ...state, kg: rk(clamp(kg, o.minKg, o.maxKg)) };
+}
+
+function calibrateDb(state, p, val, o) {
+  const def = levelDef(p, 1);
+  const [lo, hi] = def.range;
+  const t = (kg) => loadText(def, kg);
+  if (val > hi) {
+    const kg = rk(Math.min(o.maxKg, state.kg + (val >= hi + 5 ? 2 : 1) * o.kgStep));
+    if (kg > state.kg) {
+      return { state: { ...state, kg, target: lo, cal: true }, change: 'up',
+        msg: `${t(state.kg)} kegampangan → set berikutnya ${t(kg)}.` };
+    }
+    return { state: { ...state, cal: false, target: hi }, change: 'found',
+      msg: `Beban udah max (${t(state.kg)}). Target ${hi} rep, nanti naik lewat rep.` };
+  }
+  if (val < lo && state.kg - o.kgStep >= o.minKg) {
+    const kg = rk(state.kg - o.kgStep);
+    return { state: { ...state, kg, target: mid(def), cal: true }, change: 'down',
+      msg: `${t(state.kg)} masih berat → set berikutnya ${t(kg)}.` };
+  }
+  const target = clamp(val, lo, hi);
+  return { state: { ...state, cal: false, target }, change: 'found',
+    msg: `Pas! ${t(state.kg)} jadi beban lo, target ${target}.` };
+}
+
+function afterSessionDb(state, p, sets, o) {
+  const def = levelDef(p, 1);
+  const [lo, hi] = def.range;
+  const t = (kg) => loadText(def, kg);
+  const done = sets.filter((s) => s.kg === state.kg && Number.isFinite(s.val));
+  if (!done.length) return { state, change: 'none', msg: '' };
+  const vals = done.map((s) => s.val);
+  const minV = Math.min(...vals);
+  const first = vals[0];
+  const anyMentok = done.some((s) => s.feel === 'mentok');
+  const allGampang = done.every((s) => s.feel === 'gampang');
+  const calibrated = sets.some((s) => s.kg !== state.kg) || state.cal;
+
+  if (calibrated) {
+    const target = clamp(minV, lo, hi);
+    return { state: { ...state, cal: false, stall: 0, target }, change: 'found', msg: `Mulai dari ${t(state.kg)}, target ${target}.` };
+  }
+  // Turun beban
+  if (first < lo || (anyMentok && state.stall >= 1)) {
+    if (state.kg - o.kgStep >= o.minKg) {
+      const kg = rk(state.kg - o.kgStep);
+      return { state: { ...state, kg, target: mid(def), stall: 0 }, change: 'down',
+        msg: `Turun ke ${t(kg)} dulu, target ${mid(def)}.` };
+    }
+    return { state: { ...state, target: lo, stall: 0 }, change: 'hold', msg: `Ulang di target ${lo}.` };
+  }
+  // Naik beban: semua set tembus batas atas tanpa Mentok
+  if (vals.every((v) => v >= hi) && !anyMentok) {
+    if (rk(state.kg + o.kgStep) <= o.maxKg) {
+      const kg = rk(state.kg + o.kgStep);
+      return { state: { ...state, kg, target: lo, stall: 0 }, change: 'up',
+        msg: `Naik beban! ${t(kg)}, target ${lo}.` };
+    }
+    const target = Math.min(hi + 10, minV + 1);
+    return { state: { ...state, target, stall: 0 }, change: 'reps',
+      msg: `Beban udah max. Target ${target}, turunin pelan 3 detik biar tetap berat.` };
+  }
+  if (allGampang && minV >= mid(def)) {
+    return { state: { ...state, target: hi, stall: 0 }, change: 'jump', msg: `Kegampangan, langsung target ${hi}.` };
+  }
+  if (anyMentok) {
+    return { state: { ...state, stall: state.stall + 1 }, change: 'hold',
+      msg: `Tahan di target ${state.target}. Mentok sekali lagi = turun beban.` };
+  }
+  if (minV >= state.target) {
+    const target = Math.min(hi, Math.max(state.target, minV) + (allGampang ? 2 : 1));
+    return { state: { ...state, target, stall: 0 }, change: 'reps', msg: `Target naik ke ${target}.` };
+  }
+  return { state: { ...state, stall: 0 }, change: 'hold', msg: `Kejar lagi target ${state.target}.` };
+}
+
 // Tes kalibrasi: dipanggil setelah tiap set selama state.cal masih true.
 // Return state baru + pesan, atau null kalau bukan mode kalibrasi.
-export function calibrate(state, p, val) {
+export function calibrate(state, p, val, opts) {
   if (!state.cal) return null;
+  if (isDb(p)) return calibrateDb(state, p, val, { ...DB_OPTS, ...opts });
   const def = levelDef(p, state.level);
   const [lo, hi] = def.range;
   if (val > hi && state.level < maxLevel(p)) {
@@ -45,7 +132,8 @@ export function calibrate(state, p, val) {
 }
 
 // Evaluasi setelah sesi. sets = [{val, feel, level}] untuk satu pola.
-export function afterSession(state, p, sets) {
+export function afterSession(state, p, sets, opts) {
+  if (isDb(p)) return afterSessionDb(state, p, sets, { ...DB_OPTS, ...opts });
   const done = sets.filter((s) => s.level === state.level && Number.isFinite(s.val));
   if (!done.length) return { state, change: 'none', msg: '' };
   const def = levelDef(p, state.level);

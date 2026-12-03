@@ -3,14 +3,14 @@ import { initLevels } from './progression.js';
 import { PATTERNS } from './exercises.js';
 
 const KEY = 'gerak.v1';
-export const VERSION = 1;
+export const VERSION = 2; // v2: program dumbbell (settings.program, kg per pola)
 
 export function defaults() {
   return {
     version: VERSION,
     profile: { nama: '' },
     startDate: null,
-    settings: { voice: true, beep: true, restSec: 0, mode: 'auto', finisher: true },
+    settings: { voice: true, beep: true, restSec: 0, mode: 'auto', finisher: true, program: 'db', kgStep: 1, maxKg: 10 },
     levels: initLevels(),
     sessions: [],
     metrics: [],
@@ -23,7 +23,10 @@ function migrate(d) {
   const base = defaults();
   const out = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) }, profile: { ...base.profile, ...(d.profile || {}) } };
   out.levels = { ...base.levels, ...(d.levels || {}) };
-  for (const p of Object.keys(PATTERNS)) if (!out.levels[p]) out.levels[p] = base.levels[p];
+  for (const p of Object.keys(PATTERNS)) {
+    if (!out.levels[p]) out.levels[p] = base.levels[p];
+    else if (PATTERNS[p].load === 'db' && !Number.isFinite(out.levels[p].kg)) out.levels[p] = { ...out.levels[p], kg: PATTERNS[p].kg0 };
+  }
   out.sessions = Array.isArray(d.sessions) ? d.sessions : [];
   out.metrics = Array.isArray(d.metrics) ? d.metrics : [];
   out.version = VERSION;
@@ -47,6 +50,11 @@ export function save(d = cache) {
   cache = d;
   localStorage.setItem(KEY, JSON.stringify(d));
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+}
+
+// Opsi progresi beban dari setelan.
+export function dbOpts(d = load()) {
+  return { kgStep: d.settings.kgStep || 1, maxKg: d.settings.maxKg || 10, minKg: 1 };
 }
 
 export function update(fn) {

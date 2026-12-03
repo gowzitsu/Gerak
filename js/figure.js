@@ -141,6 +141,28 @@ export const ANIMS = {
     { ...SIDE_PLANK, foot2: null, H2: 190, S2: 190 },
     { ...SIDE_PLANK, foot2: null, H2: 197, S2: 197 }], tempo: [1.2, 0.6, 1.2, 0.4] },
   sidePlankReach: { poses: [SIDE_PLANK, { ...SIDE_PLANK, hip: [87, 108], T: -6, U2: 140, F2: 165 }], tempo: [1.2, 0.3, 1.2, 0.4] },
+  // --- program dumbbell (db = jumlah dumbbell digambar di tangan) ---
+  dbSquat: { db: 2, poses: [
+    { hip: [100, 68], T: -90, U: 60, F: -100, foot: [104, 118], foot2: [100, 118] },
+    { hip: [82, 93], T: -62, U: 50, F: -105 }], tempo: [1.6, 0.3, 1.1, 0.4] },
+  rdl: { db: 2, poses: [
+    { hip: [100, 68], T: -90, U: 90, F: 90, foot: [104, 118], foot2: [100, 118] },
+    { hip: [83, 73], T: -25, N: -20, U: 90, F: 90 }], tempo: [1.8, 0.3, 1.2, 0.4] },
+  dbRow: { db: 2, poses: [
+    { hip: [86, 74], T: -35, N: -30, U: 90, F: 90, foot: [104, 118], foot2: [100, 118] },
+    { U: 160, F: 95 }], tempo: [1, 1, 1.4, 0.3] },
+  dbPress: { db: 2, poses: [
+    { view: 'front', hip: [100, 68], T: -90, U: 0, F: -95, U2: 180, F2: -85, H: 95, S: 92, H2: 85, S2: 88 },
+    { U: -70, F: -85, U2: -110, F2: -95 }], tempo: [1.1, 0.3, 1.6, 0.4] },
+  dbCurl: { db: 2, poses: [
+    { hip: [100, 68], T: -90, U: 92, F: 90, foot: [103, 118], foot2: [99, 118] },
+    { F: -55 }], tempo: [1, 0.3, 2, 0.3] },
+  dbTri: { db: 1, poses: [
+    { hip: [100, 68], T: -90, N: -82, U: -105, F: -95, foot: [103, 118], foot2: [99, 118] },
+    { F: 120 }], tempo: [2, 0.3, 1.1, 0.4] },
+  dbRaise: { db: 1, props: [{ wall: 60 }], poses: [
+    { view: 'front', hip: [100, 68], T: -84, U: 88, F: 85, hand2: [68, 50], H: 95, S: 92, H2: 85, S2: 88 },
+    { U: -5, F: -12 }], tempo: [1.1, 0.4, 2, 0.4] },
   // --- pemanasan & finisher ---
   march: { seq: [
     { ...MARCH_BASE, h: 0.1 },
@@ -259,7 +281,7 @@ export function timeline(animId, tempo) {
     });
   }
   const total = frames.reduce((s, f) => s + f.d + f.h, 0) || 1;
-  return { frames, total, props: anim.props || [] };
+  return { frames, total, props: anim.props || [], db: anim.db || 0 };
 }
 
 export function poseAt(tl, sec) {
@@ -323,6 +345,9 @@ function buildSvg(tl) {
     leg: mk(front), torso: mk(front), arm: mk(front),
     head: el('circle', { r: L.head, class: 'fig-head' }, front),
   };
+  // Dumbbell: db=2 → di kedua tangan, db=1 → tangan depan saja.
+  if (tl.db >= 2) parts.db2 = el('rect', { width: 11, height: 7, rx: 2, class: 'fig-db' }, back);
+  if (tl.db >= 1) parts.db = el('rect', { width: 11, height: 7, rx: 2, class: 'fig-db' }, front);
   return { svg, parts };
 }
 
@@ -336,6 +361,9 @@ function draw(parts, s) {
   parts.leg2.setAttribute('points', pts(s.hip, s.leg2[0], s.leg2[1]));
   parts.head.setAttribute('cx', s.head[0].toFixed(1));
   parts.head.setAttribute('cy', s.head[1].toFixed(1));
+  const put = (r, p) => { r.setAttribute('x', (p[0] - 5.5).toFixed(1)); r.setAttribute('y', (p[1] - 3.5).toFixed(1)); };
+  if (parts.db) put(parts.db, s.arm[1]);
+  if (parts.db2) put(parts.db2, s.arm2[1]);
 }
 function norm(a, b) {
   const dx = a[0] - b[0], dy = a[1] - b[1], d = Math.hypot(dx, dy) || 1;

@@ -186,7 +186,60 @@ export const PATTERNS = {
   },
 };
 
+// ---------- program dumbbell ----------
+// load: 'db' = progresi lewat beban (kg per dumbbell), cuma 1 level.
+// db: jumlah dumbbell yang dipegang (2 = sepasang, 1 = satu). sets: jumlah set di mode Normal.
+const dbPattern = (name, muscles, kg0, sets, def) => ({
+  name, muscles, load: 'db', kg0, sets, levels: [{ kind: 'reps', ...def }],
+});
+
+Object.assign(PATTERNS, {
+  dbSquat: dbPattern('Squat dumbbell', 'Paha depan · pantat · core', 7.5, 3, {
+    id: 'db-squat', name: 'Squat dumbbell di bahu', db: 2, range: [10, 15], anim: 'dbSquat',
+    cues: ['Dumbbell ditaruh di depan bahu, siku agak ke depan', 'Turun sampai paha sejajar lantai, dada tetap tegak', 'Dorong lewat tumit, lutut searah ujung kaki'],
+    mistake: 'Badan membungkuk ke depan waktu naik', yt: 'dumbbell front squat form' }),
+  rdl: dbPattern('Romanian deadlift', 'Paha belakang · pantat · punggung bawah', 7.5, 3, {
+    id: 'db-rdl', name: 'Romanian deadlift', db: 2, range: [10, 15], anim: 'rdl',
+    cues: ['Lutut sedikit ditekuk dan dikunci di sudut itu', 'Dorong pantat ke belakang, dumbbell turun dekat paha', 'Berhenti waktu paha belakang ketarik (±tengah tulang kering), punggung tetap lurus'],
+    mistake: 'Punggung membulat atau malah jadi squat', yt: 'dumbbell romanian deadlift form' }),
+  row: dbPattern('Row', 'Punggung lebar & tengah · bisep', 7.5, 3, {
+    id: 'db-row', name: 'Bent-over row', db: 2, range: [10, 15], anim: 'dbRow',
+    cues: ['Bungkuk ±45°, punggung lurus, lutut sedikit ditekuk', 'Tarik siku ke arah pinggang, bukan ke bahu', 'Remas punggung 1 detik di atas, turunin pelan'],
+    mistake: 'Badan ikut naik-turun (ngayun)', yt: 'dumbbell bent over row form' }),
+  press: dbPattern('Shoulder press', 'Bahu · trisep', 5, 3, {
+    id: 'db-press', name: 'Shoulder press berdiri', db: 2, range: [10, 15], anim: 'dbPress',
+    cues: ['Dumbbell mulai di samping telinga, siku sedikit ke depan', 'Dorong lurus ke atas, perut & pantat dikencangkan', 'Turun pelan sampai setinggi telinga'],
+    mistake: 'Pinggang melengkung ke belakang', yt: 'standing dumbbell shoulder press form' }),
+  curl: dbPattern('Biceps curl', 'Bisep · lengan bawah', 5, 2, {
+    id: 'db-curl', name: 'Biceps curl', db: 2, range: [12, 15], anim: 'dbCurl',
+    cues: ['Siku nempel di samping badan', 'Angkat sampai bisep kencang, telapak menghadap atas', 'Turun pelan 2 detik sampai lengan lurus'],
+    mistake: 'Badan ngayun buat bantu angkat', yt: 'dumbbell biceps curl form' }),
+  tri: dbPattern('Triceps overhead', 'Trisep', 5, 2, {
+    id: 'db-tri', name: 'Triceps overhead extension', db: 1, range: [12, 15], anim: 'dbTri',
+    setup: '1 dumbbell, dipegang dua tangan',
+    cues: ['Pegang satu dumbbell dua tangan di atas kepala', 'Turunin ke belakang kepala, siku tetap menghadap depan', 'Luruskan lagi sampai lengan lurus'],
+    mistake: 'Siku melebar ke samping', yt: 'dumbbell overhead triceps extension' }),
+  raise: dbPattern('Side raise', 'Bahu samping', 3, 2, {
+    id: 'db-raise', name: 'Side raise satu tangan', db: 1, side: true, range: [12, 15], anim: 'dbRaise',
+    setup: 'Tangan satunya pegangan tembok/tiang',
+    cues: ['Siku sedikit ditekuk, badan agak condong menjauh dari tembok', 'Angkat ke samping sampai setinggi bahu, jangan lewat', 'Turun pelan 2 detik'],
+    mistake: 'Bahu naik ke kuping / badan ngayun', yt: 'single arm lateral raise lean away' }),
+});
+
 export const PATTERN_ORDER = ['push', 'pike', 'squat', 'single', 'hinge', 'back', 'coreF', 'coreS'];
+export const DB_ORDER = ['dbSquat', 'row', 'rdl', 'push', 'press', 'curl', 'tri', 'raise', 'coreF'];
+
+export const isDb = (pattern) => PATTERNS[pattern]?.load === 'db';
+
+// Angka kg gaya Indonesia: 7,5 · 10
+export const fmtKg = (kg) => String(Math.round(kg * 100) / 100).replace('.', ',');
+// "2×7,5 kg" / "1×5 kg"
+export const loadText = (def, kg) => `${def.db}×${fmtKg(kg)} kg`;
+
+export const PROGRAMS = {
+  db: { name: 'Dumbbell', desc: 'Squat · RDL · row · push-up · press · lengan · plank, dikerjain berpasangan' },
+  bw: { name: 'Tanpa alat (A/B)', desc: 'Program lama: 8 pola tanpa alat, Sesi A & B gantian. Buat kalau lagi jauh dari dumbbell.' },
+};
 
 // Level awal tebakan buat tes kalibrasi minggu 1.
 export const START_LEVEL = { push: 3, pike: 1, squat: 2, single: 2, hinge: 2, back: 2, coreF: 2, coreS: 1 };

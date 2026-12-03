@@ -1,5 +1,5 @@
 // Program: fase roadmap, template sesi, sistem poin mingguan.
-import { WARMUP, FINISHER, levelDef } from './exercises.js';
+import { WARMUP, FINISHER, PATTERNS, levelDef } from './exercises.js';
 
 export const MODES = {
   ringan: { label: 'Ringan', rounds: 2 },
@@ -11,9 +11,11 @@ export const POINTS = { full: 1, kilat: 0.5, cardio: 0 };
 
 const PHASES = [
   { from: 1, to: 1, key: 'kal', name: 'Kalibrasi', mode: 'ringan', rest: 45, target: 2.5, finisher: false,
-    focus: 'Mode Ringan. Set pertama tiap gerakan = tes level, app otomatis geser level. Fokus belajar form.' },
+    focus: 'Mode Ringan. Set pertama tiap gerakan = tes level, app otomatis geser level. Fokus belajar form.',
+    focusDb: 'Mode Ringan (−1 set). Set pertama tiap gerakan = tes beban, app otomatis geser kg sampai pas. Fokus belajar form.' },
   { from: 2, to: 4, key: 'fondasi', name: 'Fondasi', mode: 'normal', rest: 45, target: 3, finisher: false,
-    focus: 'Mode Normal. Kejar target rep tiap sesi, naik level kalau semua set tembus batas atas.' },
+    focus: 'Mode Normal. Kejar target rep tiap sesi, naik level kalau semua set tembus batas atas.',
+    focusDb: 'Mode Normal. Kejar target rep tiap sesi, naik beban kalau semua set tembus 15 rep.' },
   { from: 5, to: 5, key: 'cek1', name: 'Cek-in #1', mode: 'ringan', rest: 45, target: 2, finisher: false, checkin: true,
     focus: 'Minggu ringan (deload). Tes max + ukur BB, lingkar perut, foto depan/samping.' },
   { from: 6, to: 8, key: 'bangun', name: 'Bangun', mode: 'normal', rest: 40, target: 3, finisher: true, plusOk: true,
@@ -21,7 +23,8 @@ const PHASES = [
   { from: 9, to: 9, key: 'cek2', name: 'Cek-in #2', mode: 'ringan', rest: 45, target: 2, finisher: false, checkin: true,
     focus: 'Deload lagi + tes max + ukur. Bandingkan dengan cek-in #1.' },
   { from: 10, to: 12, key: 'tajam', name: 'Pertajam', mode: 'normal', rest: 30, target: 3.5, finisher: true, plusOk: true,
-    focus: 'Istirahat 30 detik, target 3–4 poin, level satu kaki & tempo.' },
+    focus: 'Istirahat 30 detik, target 3–4 poin, level satu kaki & tempo.',
+    focusDb: 'Istirahat lebih pendek, target 3–4 poin. Gerakan yang udah 10 kg: turun pelan 3 detik.' },
   { from: 13, to: 13, key: 'eval', name: 'Evaluasi', mode: 'normal', rest: 30, target: 3, finisher: true, plusOk: true, checkin: true,
     focus: 'Tes + ukur terakhir. Export data, kirim ke Claude buat nyusun siklus berikutnya.' },
   { from: 14, to: 999, key: 'lanjut', name: 'Lanjutan', mode: 'normal', rest: 30, target: 3.5, finisher: true, plusOk: true,
@@ -59,7 +62,7 @@ export function weekPoints(sessions, date = new Date()) {
 }
 
 export function nextVariant(sessions) {
-  const last = [...sessions].reverse().find((s) => s.kind === 'full' || s.kind === 'kilat');
+  const last = [...sessions].reverse().find((s) => (s.kind === 'full' || s.kind === 'kilat') && s.variant);
   return last?.variant === 'A' ? 'B' : 'A';
 }
 
@@ -78,8 +81,54 @@ export const TEMPLATES = {
 
 const KILAT_WARMUP = [WARMUP[0], WARMUP[1]].map((w) => ({ ...w, secs: 30 }));
 
+// ---------- program dumbbell: dikerjain berpasangan (superset) ----------
+// Tiap grup: gerakan A → pindah (15 dtk) → gerakan B → istirahat → ulang sampai set habis.
+export const DB_TEMPLATES = {
+  full: [['dbSquat', 'row'], ['rdl', 'push'], ['press', 'curl'], ['tri', 'raise'], ['coreF']],
+  kilat: [['dbSquat', 'row', 'push']],
+};
+const DB_BASE_SETS = { push: 3, coreF: 1 };
+const MODE_DELTA = { ringan: -1, normal: 0, plus: 1 };
+
+export function setsFor(pattern, mode) {
+  const base = PATTERNS[pattern].sets ?? DB_BASE_SETS[pattern] ?? 3;
+  return Math.max(1, base + (MODE_DELTA[mode] ?? 0));
+}
+
+function buildDb({ kind, mode, phase, restSec, finisher }) {
+  const kilat = kind === 'kilat';
+  const groups = DB_TEMPLATES[kind];
+  const swap = kilat ? 20 : 15;
+  const pairRest = kilat ? 45 : (restSec || phase.rest + 15);
+  const steps = [];
+  for (const w of kilat ? KILAT_WARMUP : WARMUP) steps.push({ type: 'warmup', ...w });
+  groups.forEach((g, gi) => {
+    const sets = Object.fromEntries(g.map((p) => [p, kilat ? 2 : setsFor(p, mode)]));
+    const rounds = Math.max(...Object.values(sets));
+    for (let r = 1; r <= rounds; r++) {
+      const inRound = g.filter((p) => sets[p] >= r);
+      inRound.forEach((p, i) => {
+        steps.push({ type: 'set', pattern: p, round: r, rounds: sets[p], idx: i + 1, count: inRound.length, group: gi + 1, groups: groups.length });
+        if (i < inRound.length - 1) steps.push({ type: 'rest', secs: swap, swap: true });
+      });
+      if (r < rounds) steps.push({ type: 'rest', secs: pairRest });
+    }
+    if (gi < groups.length - 1) steps.push({ type: 'rest', secs: pairRest, roundBreak: true, groupBreak: true });
+  });
+  if (finisher && !kilat) {
+    steps.push({ type: 'rest', secs: 60, roundBreak: true, label: 'Siap-siap finisher' });
+    FINISHER.forEach((f, i) => {
+      steps.push({ type: 'warmup', finisher: true, ...f });
+      if (i < FINISHER.length - 1) steps.push({ type: 'rest', secs: 30 });
+    });
+  }
+  steps.push({ type: 'summary' });
+  return { program: 'db', kind, variant: null, mode: kilat ? 'kilat' : mode, rounds: null, groups, patterns: groups.flat(), steps };
+}
+
 // Bangun daftar langkah buat player.
-export function buildSession({ kind, variant, mode, phase, restSec, finisher }) {
+export function buildSession({ program = 'bw', kind, variant, mode, phase, restSec, finisher }) {
+  if (program === 'db') return buildDb({ kind, mode, phase, restSec, finisher });
   const patterns = TEMPLATES[kind][variant];
   const rounds = kind === 'kilat' ? 2 : MODES[mode].rounds;
   const restMove = kind === 'kilat' ? 25 : (restSec || phase.rest);
@@ -102,7 +151,7 @@ export function buildSession({ kind, variant, mode, phase, restSec, finisher }) 
     });
   }
   steps.push({ type: 'summary' });
-  return { kind, variant, mode: kind === 'kilat' ? 'kilat' : mode, rounds, patterns, steps };
+  return { program: 'bw', kind, variant, mode: kind === 'kilat' ? 'kilat' : mode, rounds, patterns, steps };
 }
 
 // Perkiraan durasi (menit) buat ditampilkan di tombol.

@@ -1,8 +1,11 @@
 // Player sesi latihan: pemanasan → set → istirahat → … → ringkasan.
-import { PATTERNS, levelDef, maxLevel, targetText, ytLink } from './exercises.js';
+import { PATTERNS, levelDef, maxLevel, targetText, ytLink, isDb, loadText, fmtKg } from './exercises.js';
 import { buildSession, phaseFor, weekIndex, ymd, POINTS } from './program.js';
-import { afterSession, calibrate, setLevel, FEELS, stepFor } from './progression.js';
-import { load, update } from './store.js';
+import { afterSession, calibrate, setLevel, setKg, FEELS, stepFor } from './progression.js';
+import { load, update, dbOpts } from './store.js';
+
+// "2×7,5 kg" kalau pola dumbbell, kosong kalau bodyweight.
+const kgOf = (p, lv) => (isDb(p) ? loadText(levelDef(p, 1), lv.kg) : '');
 import { mountFigure } from './figure.js';
 
 const DRAFT = 'gerak.draft';
@@ -86,8 +89,8 @@ const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 // ---------- draft (biar sesi nggak hilang kalau app ketutup) ----------
 function saveDraft() {
   if (!P) return;
-  const { plan, i, lv, rec, startedAt, elapsed, lastMsg } = P;
-  localStorage.setItem(DRAFT, JSON.stringify({ plan, i, lv, rec, startedAt, elapsed, lastMsg }));
+  const { plan, i, lv, rec, startedAt, elapsed, lastMsg, held } = P;
+  localStorage.setItem(DRAFT, JSON.stringify({ plan, i, lv, rec, startedAt, elapsed, lastMsg, held }));
 }
 export function getDraft() {
   try {
@@ -100,10 +103,10 @@ export function getDraft() {
 export function discardDraft() { localStorage.removeItem(DRAFT); }
 
 // ---------- buka / tutup ----------
-export function startSession({ kind, variant, mode, finisher }) {
+export function startSession({ program, kind, variant, mode, finisher }) {
   const d = load();
   const phase = phaseFor(weekIndex(d.startDate));
-  const plan = buildSession({ kind, variant, mode, phase, restSec: d.settings.restSec, finisher });
+  const plan = buildSession({ program, kind, variant, mode, phase, restSec: d.settings.restSec, finisher });
   begin({ plan, i: 0, lv: structuredClone(d.levels), rec: {}, startedAt: Date.now(), elapsed: 0, lastMsg: null });
 }
 export function resumeDraft() {
@@ -203,24 +206,43 @@ function upcoming() {
   return null;
 }
 
+// Set dumbbell terakhir sebelum langkah ke-j (buat deteksi perlu ganti plat).
+function prevDbSet(j) {
+  for (let k = j - 1; k >= 0; k--) {
+    const s = P.plan.steps[k];
+    if (s.type === 'set' && isDb(s.pattern)) return s;
+  }
+  return null;
+}
+
 function renderRest(st) {
   const nx = upcoming();
-  let nextHtml = '', spoken = 'Istirahat.';
+  let nextHtml = '', spoken = 'Istirahat.', plate = '';
   if (nx?.type === 'set') {
     const lv = P.lv[nx.pattern], def = levelDef(nx.pattern, lv.level);
+    const kg = kgOf(nx.pattern, lv);
+    const label = nx.group ? (nx.idx === 1 ? ` · Pasangan ${nx.group}/${nx.groups}, set ${nx.round}` : '') : (nx.idx === 1 ? ` · Ronde ${nx.round}` : '');
     nextHtml = `<div class="next"><div class="figbox" id="nfig"></div><div>
-      <div class="eyebrow">Berikutnya${nx.idx === 1 ? ` · Ronde ${nx.round}` : ''}</div>
-      <h3>${esc(def.name)}</h3><small>${targetText(def, lv.target)}${def.setup ? ' · ' + esc(def.setup) : ''}</small></div></div>`;
-    spoken = `Istirahat. Berikutnya, ${def.name}, ${lv.target} ${def.kind === 'hold' ? 'detik' : 'kali'}${def.side ? ' per sisi' : ''}.`;
+      <div class="eyebrow">Berikutnya${label}</div>
+      <h3>${esc(def.name)}</h3><small>${kg ? `<b>${kg}</b> · ` : ''}${targetText(def, lv.target)}${def.setup ? ' · ' + esc(def.setup) : ''}</small></div></div>`;
+    spoken = `${st.swap ? 'Pindah.' : 'Istirahat.'} Berikutnya, ${def.name}${kg ? ', ' + fmtKg(lv.kg).replace(',', ' koma ') + ' kilo' : ''}, ${lv.target} ${def.kind === 'hold' ? 'detik' : 'kali'}${def.side ? ' per sisi' : ''}.`;
+    if (kg) {
+      // Bandingkan sama beban yang beneran lagi dipegang (set terakhir yang dicatat).
+      const prev = prevDbSet(P.plan.steps.indexOf(nx));
+      const prevKg = P.held || (prev ? kgOf(prev.pattern, P.lv[prev.pattern]) : '');
+      if (prevKg !== kg) plate = `<div class="banner accent"><div><b>Setel dumbbell: ${kg}</b>${prevKg ? `Sekarang ${prevKg}.` : 'Pasang platnya sekarang.'}</div></div>`;
+    }
   } else if (nx) {
     nextHtml = `<div class="next"><div class="figbox" id="nfig"></div><div><div class="eyebrow">Berikutnya</div><h3>${esc(nx.name)}</h3><small>${nx.secs} detik</small></div></div>`;
     spoken = `Istirahat. Berikutnya, ${nx.name}.`;
   }
   const msg = P.lastMsg ? `<div class="msg ${P.lastMsg.down ? 'down' : ''}">${esc(P.lastMsg.text)}</div>` : '';
+  const title = st.label || (st.swap ? 'Pindah ke pasangannya' : st.groupBreak ? 'Istirahat · pasangan berikutnya' : st.roundBreak ? 'Istirahat antar ronde' : 'Istirahat');
   shell(`
-    <div class="p-label">${esc(st.label || (st.roundBreak ? 'Istirahat antar ronde' : 'Istirahat'))}</div>
+    <div class="p-label">${esc(title)}</div>
     <div class="clock"><span class="v">${Math.ceil(P.cd?.left ?? st.secs)}</span><small>detik</small></div>
     ${msg}
+    ${plate}
     ${nextHtml}`,
     `<div class="row"><button class="btn grow" data-act="add15">+15 dtk</button>
       <button class="btn primary grow" data-act="next">Lewati</button></div>`);
@@ -262,21 +284,37 @@ function renderSet(st) {
         `<button class="f-${k}" data-act="feel" data-feel="${k}">${f.label}<small>${f.hint}</small></button>`).join('')}</div>`;
   }
 
+  const db = isDb(p);
+  const where = st.group
+    ? `Pasangan ${st.group}/${st.groups} · Set ${st.round}/${st.rounds}`
+    : `Ronde ${st.round}/${st.rounds} · Gerakan ${st.idx}/${st.count}`;
+  const o = dbOpts();
+  const ctl = db
+    ? `<button class="btn small" data-act="kgDown" ${lv.kg <= o.minKg ? 'disabled' : ''}>− 0,5 kg</button>
+      <button class="btn small" data-act="kgUp" ${lv.kg >= o.maxKg ? 'disabled' : ''}>+ 0,5 kg</button>`
+    : `<button class="btn small" data-act="lvlDown" ${lv.level <= 1 ? 'disabled' : ''}>− Ringan</button>
+      <button class="btn small" data-act="lvlUp" ${lv.level >= maxLevel(p) ? 'disabled' : ''}>Berat +</button>`;
+  const meta = db
+    ? `${esc(PATTERNS[p].muscles)}<br><span class="tag accent">${kgOf(p, lv)}</span> target <b>${targetText(def, lv.target)}</b>`
+    : `${esc(PATTERNS[p].name)} · L${lv.level}/${maxLevel(p)} · target <b>${targetText(def, lv.target)}</b>`;
+  const calMsg = db
+    ? 'Set tes: kerjain sampai sisa ±2 rep dengan form rapi, isi rep aslinya. Beban disesuaikan otomatis.'
+    : `Set tes: ${isHold ? 'tahan sampai hampir nggak kuat (form tetap rapi)' : 'kerjain sampai sisa ±2 rep dengan form rapi'}, isi angka aslinya. Level disesuaikan otomatis.`;
+
   shell(`
-    <div class="row between"><div class="p-label">Ronde ${st.round}/${st.rounds} · Gerakan ${st.idx}/${st.count}</div>${testing}</div>
+    <div class="row between"><div class="p-label">${where}</div>${testing}</div>
     <div class="row between" style="align-items:flex-start">
       <div class="grow"><div class="p-name">${esc(def.name)}</div>
-      <small>${esc(PATTERNS[p].name)} · L${lv.level}/${maxLevel(p)} · target <b>${targetText(def, lv.target)}</b>${def.setup ? '<br>' + esc(def.setup) : ''}</small></div>
+      <small>${meta}${def.setup ? '<br>' + esc(def.setup) : ''}</small></div>
       <a class="btn small ghost" href="${ytLink(def)}" target="_blank" rel="noopener">▶ Video</a>
     </div>
     <div class="p-fig small" id="pfig"></div>
-    ${lv.cal ? `<div class="msg">Set tes: ${isHold ? 'tahan sampai hampir nggak kuat (form tetap rapi)' : 'kerjain sampai sisa ±2 rep dengan form rapi'}, isi angka aslinya. Level disesuaikan otomatis.</div>` : ''}
+    ${lv.cal ? `<div class="msg">${calMsg}</div>` : ''}
     <details class="acc" style="background:var(--card)"><summary><b>Cara & form</b></summary><div class="body">
       <ul class="p-cues">${def.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
       <small>Hindari: ${esc(def.mistake)}</small></div></details>
     <div class="lvl-ctl">
-      <button class="btn small" data-act="lvlDown" ${lv.level <= 1 ? 'disabled' : ''}>− Ringan</button>
-      <button class="btn small" data-act="lvlUp" ${lv.level >= maxLevel(p) ? 'disabled' : ''}>Berat +</button>
+      ${ctl}
       <button class="btn small ghost" data-act="skipSet">Lewati set</button>
     </div>`, action);
   figInto('#pfig', def.anim, def.tempo);
@@ -285,14 +323,16 @@ function renderSet(st) {
 
 function logSet(val, feel) {
   const st = P.step(), p = st.pattern, lv = P.lv[p];
-  (P.rec[p] ??= { pattern: p, sets: [] }).sets.push({ val, feel, level: lv.level, round: st.round });
+  const set = { val, feel, level: lv.level, round: st.round };
+  if (isDb(p)) { set.kg = lv.kg; P.held = kgOf(p, lv); }
+  (P.rec[p] ??= { pattern: p, sets: [] }).sets.push(set);
   P.lastMsg = null;
-  const cal = calibrate(lv, p, val);
+  const cal = calibrate(lv, p, val, dbOpts());
   if (cal) {
     P.lv[p] = cal.state;
     P.lastMsg = { text: cal.msg, down: cal.change === 'down' };
   } else if (feel === 'mentok' && val < lv.target) {
-    P.lastMsg = { text: 'Santai, ronde berikutnya target sama. Kalau masih mentok, pakai "Lebih ringan".', down: true };
+    P.lastMsg = { text: isDb(p) ? 'Santai, set berikutnya target sama. Kalau masih mentok, kurangi 0,5 kg.' : 'Santai, ronde berikutnya target sama. Kalau masih mentok, pakai "Lebih ringan".', down: true };
   } else if (feel === 'gampang' && val >= lv.target) {
     P.lastMsg = { text: `Mantap. Ronde berikutnya boleh coba ${val + stepFor(levelDef(p, lv.level))}.` };
   }
@@ -304,7 +344,7 @@ function logSet(val, feel) {
 function results() {
   return P.plan.patterns.filter((p, i, a) => a.indexOf(p) === i).map((p) => {
     const sets = P.rec[p]?.sets || [];
-    const r = afterSession(P.lv[p], p, sets);
+    const r = afterSession(P.lv[p], p, sets, dbOpts());
     return { p, sets, ...r };
   });
 }
@@ -315,7 +355,7 @@ function renderSummary() {
   const reps = res.reduce((a, r) => a + r.sets.reduce((b, s) => b + (levelDef(r.p, s.level).kind === 'reps' ? s.val * (levelDef(r.p, s.level).side ? 2 : 1) : 0), 0), 0);
   const pts = nSets ? POINTS[P.plan.kind] : 0;
   shell(`
-    <div class="p-label">${P.plan.kind === 'kilat' ? 'Sesi Kilat' : 'Sesi Penuh ' + P.plan.variant}</div>
+    <div class="p-label">${P.plan.kind === 'kilat' ? 'Sesi Kilat' : 'Sesi Penuh'} ${P.plan.program === 'db' ? 'Dumbbell' : P.plan.variant}</div>
     <div class="p-name">${nSets ? 'Sesi selesai. Mantap!' : 'Belum ada set tercatat'}</div>
     <div class="grid3">
       <div class="stat"><b>${mmss(P.elapsed)}</b><small>durasi</small></div>
@@ -327,9 +367,11 @@ function renderSummary() {
       ${res.map((r) => {
         const def = levelDef(r.p, r.state.level);
         const vals = r.sets.map((s) => s.val).join(' · ') || '–';
+        const kgs = [...new Set(r.sets.filter((s) => s.kg !== undefined).map((s) => s.kg))].map((k) => loadText(def, k)).join(' → ');
         const cls = r.change === 'down' ? 'down' : '';
-        return `<div class="sum-row"><b>${esc(PATTERNS[r.p].name)}</b><span class="num muted">${vals}</span>
-          ${r.msg ? `<span class="chg ${cls}">${esc(r.msg)}</span>` : `<span class="chg muted">Sesi depan: ${esc(def.name)}, ${targetText(def, r.state.target)}</span>`}</div>`;
+        const nextTxt = isDb(r.p) ? `${kgOf(r.p, r.state)}, ${targetText(def, r.state.target)}` : `${esc(def.name)}, ${targetText(def, r.state.target)}`;
+        return `<div class="sum-row"><b>${esc(PATTERNS[r.p].name)}</b><span class="num muted">${kgs ? kgs + ' · ' : ''}${vals}</span>
+          ${r.msg ? `<span class="chg ${cls}">${esc(r.msg)}</span>` : `<span class="chg muted">Sesi depan: ${nextTxt}</span>`}</div>`;
       }).join('')}
     </div>
 `, `${nSets ? '<button class="btn primary block" data-act="save">Simpan sesi</button>' : ''}
@@ -347,7 +389,7 @@ function commit() {
       id: P.startedAt.toString(36),
       date: ymd(now),
       time: now.toTimeString().slice(0, 5),
-      kind: P.plan.kind, variant: P.plan.variant, mode: P.plan.mode,
+      kind: P.plan.kind, program: P.plan.program || 'bw', variant: P.plan.variant, mode: P.plan.mode,
       durationSec: Math.round(P.elapsed),
       exercises: res.filter((r) => r.sets.length).map((r) => ({ pattern: r.p, sets: r.sets })),
     });
@@ -395,6 +437,11 @@ function onClick(e) {
     }
     case 'feel': logSet(P.count, t.dataset.feel); break;
     case 'skipSet': next(); break;
+    case 'kgDown': case 'kgUp': {
+      const p = st.pattern, cur = P.lv[p];
+      P.lv[p] = setKg(cur, cur.kg + (act === 'kgUp' ? 0.5 : -0.5), dbOpts());
+      saveDraft(); render(); break;
+    }
     case 'lvlDown': case 'lvlUp': {
       const p = st.pattern, cur = P.lv[p];
       P.lv[p] = { ...setLevel(cur, p, cur.level + (act === 'lvlUp' ? 1 : -1)), cal: cur.cal };

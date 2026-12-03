@@ -1,9 +1,13 @@
 // Render tiap layar (selain player).
-import { PATTERNS, PATTERN_ORDER, levelDef, maxLevel, targetText, ytLink } from './exercises.js';
-import { MODES, ROADMAP, TEMPLATES, phaseFor, weekIndex, weekPoints, nextVariant, fullYesterday, buildSession,
+import { PATTERNS, PATTERN_ORDER, DB_ORDER, PROGRAMS, levelDef, maxLevel, targetText, ytLink, isDb, loadText } from './exercises.js';
+import { MODES, ROADMAP, TEMPLATES, DB_TEMPLATES, phaseFor, weekIndex, weekPoints, nextVariant, fullYesterday, buildSession,
   estimateMinutes, suggestPlus, ymd, mondayOf, POINTS } from './program.js';
-import { setLevel } from './progression.js';
-import { load, update, reset, exportJson, exportCode, importData, markBackup, backupDue } from './store.js';
+import { setLevel, setKg } from './progression.js';
+import { load, update, reset, exportJson, exportCode, importData, markBackup, backupDue, dbOpts } from './store.js';
+
+const kgTxt = (p, lv) => (isDb(p) ? loadText(levelDef(p, 1), lv.kg) : '');
+const orderFor = (program) => (program === 'db' ? DB_ORDER : PATTERN_ORDER);
+const DB_MODE_LABEL = { ringan: 'Ringan · −1 set', normal: 'Normal', plus: 'Plus · +1 set' };
 import { mountFigure } from './figure.js';
 import { startSession, getDraft, resumeDraft, discardDraft } from './player.js';
 
@@ -38,8 +42,10 @@ export function renderToday() {
   const now = new Date();
   const mode = ui.mode || (d.settings.mode !== 'auto' ? d.settings.mode : phase.mode);
   const fin = ui.finisher ?? (phase.finisher && d.settings.finisher);
-  const planFull = buildSession({ kind: 'full', variant, mode, phase, restSec: d.settings.restSec, finisher: fin });
-  const planKilat = buildSession({ kind: 'kilat', variant, mode, phase });
+  const program = d.settings.program;
+  const db = program === 'db';
+  const planFull = buildSession({ program, kind: 'full', variant, mode, phase, restSec: d.settings.restSec, finisher: fin });
+  const planKilat = buildSession({ program, kind: 'kilat', variant, mode, phase });
   const minFull = estimateMinutes(planFull, d.levels), minKilat = estimateMinutes(planKilat, d.levels);
   const draft = getDraft();
   const sapa = now.getHours() < 11 ? 'Pagi' : now.getHours() < 15 ? 'Siang' : now.getHours() < 18 ? 'Sore' : 'Malam';
@@ -47,15 +53,19 @@ export function renderToday() {
   if (draft) banners.push(`<div class="banner accent"><div><b>Ada sesi yang belum selesai</b>Lanjut dari langkah terakhir?</div>
     <div class="stack"><button class="btn small primary" data-act="resume">Lanjut</button><button class="btn small ghost" data-act="dropDraft">Buang</button></div></div>`);
   if (fullYesterday(d.sessions)) banners.push(`<div class="banner"><div><b>Kemarin udah Sesi Penuh</b>Boleh lanjut, tapi Sesi Kilat atau istirahat bikin recovery lebih enak.</div></div>`);
-  if (suggestPlus(d.sessions, phase) && mode !== 'plus') banners.push(`<div class="banner accent"><div><b>Seminggu ini nggak ada yang mentok</b>Coba mode Plus (4 ronde) kalau waktunya ada.</div></div>`);
+  if (suggestPlus(d.sessions, phase) && mode !== 'plus') banners.push(`<div class="banner accent"><div><b>Seminggu ini nggak ada yang mentok</b>Coba mode Plus (${db ? '+1 set tiap gerakan' : '4 ronde'}) kalau waktunya ada.</div></div>`);
   if (started && phase.checkin && !d.metrics.some((m) => mondayOf(m.date) >= mondayOf(now))) banners.push(`<div class="banner warn"><div><b>Minggu cek-in</b>Isi pengukuran & tes max di Progres.</div><a class="btn small" href="#progress">Isi</a></div>`);
   if (backupDue(d)) banners.push(`<div class="banner warn"><div><b>Udah lama nggak backup</b>Data cuma ada di HP ini. Export biar aman.</div><a class="btn small" href="#settings">Backup</a></div>`);
 
   const plan = ui.kind === 'kilat' ? planKilat : planFull;
-  const movesMini = plan.patterns.map((p) => {
-    const lv = d.levels[p], def = levelDef(p, lv.level);
-    return `<div><span>${esc(def.name)}${lv.cal ? ' <span class="tag warn">tes</span>' : ''}</span><span class="num">${targetText(def, lv.target)}</span></div>`;
-  }).join('');
+  const nSets = plan.steps.filter((s) => s.type === 'set').length;
+  const mini = (p) => {
+    const lv = d.levels[p], def = levelDef(p, lv.level), kg = kgTxt(p, lv);
+    return `<div><span>${esc(def.name)}${lv.cal ? ' <span class="tag warn">tes</span>' : ''}</span><span class="num">${kg ? kg + ' · ' : ''}${targetText(def, lv.target)}</span></div>`;
+  };
+  const movesMini = plan.groups
+    ? plan.groups.map((g, i) => `${plan.groups.length > 1 ? `<small class="eyebrow">${g.length > 1 ? 'Pasangan ' + (i + 1) : 'Penutup'}</small>` : ''}${g.map(mini).join('')}`).join('')
+    : plan.patterns.map(mini).join('');
   const recent = [...d.sessions].reverse().slice(0, 4);
 
   view().innerHTML = `
@@ -66,18 +76,18 @@ export function renderToday() {
       <div class="row between"><span class="eyebrow">${started ? `Minggu ${week}${week <= 12 ? ' dari 12' : ''}` : 'Belum mulai'}</span><span class="tag accent">${phase.name}</span></div>
       <div class="row between"><h2 class="num">${pts} <span class="muted" style="font-size:15px">/ ${phase.target} poin minggu ini</span></h2></div>
       ${ptsBar(pts, phase.target)}
-      <small>${started ? esc(phase.focus) : 'Minggu 1 (kalibrasi) mulai otomatis begitu lo nyimpen sesi pertama. Sesi Penuh = 1 poin, Sesi Kilat = ½ poin.'}</small>
+      <small>${started ? esc((db && phase.focusDb) || phase.focus) : 'Minggu 1 (kalibrasi) mulai otomatis begitu lo nyimpen sesi pertama. Sesi Penuh = 1 poin, Sesi Kilat = ½ poin.'}</small>
     </section>
     <section class="card">
       <div class="seg" role="tablist">
         <button class="${ui.kind === 'full' ? 'on' : ''}" data-act="kind" data-v="full">Sesi Penuh · ${minFull} mnt</button>
         <button class="${ui.kind === 'kilat' ? 'on' : ''}" data-act="kind" data-v="kilat">Sesi Kilat · ${minKilat} mnt</button>
       </div>
-      <div class="row between"><h2>${ui.kind === 'kilat' ? 'Kilat' : 'Sesi'} ${variant}</h2>
-        <small>${ui.kind === 'kilat' ? '2 ronde · ½ poin' : `${MODES[mode].rounds} ronde · 1 poin`}</small></div>
+      <div class="row between"><h2>${ui.kind === 'kilat' ? 'Kilat' : 'Sesi'} ${db ? 'Dumbbell' : variant}</h2>
+        <small>${db ? `${nSets} set · ${ui.kind === 'kilat' ? '½' : '1'} poin` : ui.kind === 'kilat' ? '2 ronde · ½ poin' : `${MODES[mode].rounds} ronde · 1 poin`}</small></div>
       <div class="moves-mini">${movesMini}</div>
       ${ui.kind === 'full' ? `
-        <div class="seg">${Object.entries(MODES).map(([k, m]) => `<button class="${mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${m.label} · ${m.rounds}×</button>`).join('')}</div>
+        <div class="seg">${Object.entries(MODES).map(([k, m]) => `<button class="${mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${db ? DB_MODE_LABEL[k] : `${m.label} · ${m.rounds}×`}</button>`).join('')}</div>
         ${phase.finisher ? `<label class="switch"><span>Finisher 3 menit<br><small>tanpa lompat, aman buat malam</small></span><input type="checkbox" data-act="fin" ${fin ? 'checked' : ''}></label>` : ''}` : ''}
       <button class="btn primary block" data-act="start">Mulai ${ui.kind === 'kilat' ? 'Sesi Kilat' : 'Sesi Penuh'}<span class="sub">±${ui.kind === 'kilat' ? minKilat : minFull} mnt</span></button>
     </section>
@@ -90,7 +100,7 @@ export function renderToday() {
       </div>
     </section>
     ${recent.length ? `<section class="card tight"><h3>Terakhir</h3><div class="list">${recent.map((s) => `
-      <div class="row between"><span>${tgl(s.date)} · ${KIND[s.kind]}${s.variant ? ' ' + s.variant : ''}${s.label ? ' · ' + esc(s.label) : ''}</span>
+      <div class="row between"><span>${tgl(s.date)} · ${KIND[s.kind]}${s.variant ? ' ' + s.variant : ''}${s.program === 'db' ? ' DB' : ''}${s.label ? ' · ' + esc(s.label) : ''}</span>
       <small class="num">${s.durationSec ? Math.round(s.durationSec / 60) + ' mnt' : ''}${s.minutes ? s.minutes + ' mnt' : ''}${POINTS[s.kind] ? ' · ' + POINTS[s.kind] + ' poin' : ''}</small></div>`).join('')}</div></section>` : ''}`;
 
   view().onclick = (e) => {
@@ -99,7 +109,7 @@ export function renderToday() {
     const a = t.dataset.act;
     if (a === 'kind') { ui.kind = t.dataset.v; renderToday(); }
     if (a === 'mode') { ui.mode = t.dataset.v; renderToday(); }
-    if (a === 'start') startSession({ kind: ui.kind, variant, mode, finisher: fin });
+    if (a === 'start') startSession({ program, kind: ui.kind, variant, mode, finisher: fin });
     if (a === 'resume') resumeDraft();
     if (a === 'dropDraft' && confirm('Buang sesi yang belum selesai?')) { discardDraft(); renderToday(); }
     if (a === 'cardio') {
@@ -116,33 +126,50 @@ export function renderToday() {
 export function renderRoadmap() {
   const d = load();
   const week = d.startDate ? weekIndex(d.startDate) : 0;
-  view().innerHTML = `
-    <div class="head"><div><p>12 minggu, 4 fase</p><h1>Roadmap</h1></div></div>
-    <section class="card"><div>${ROADMAP.map((ph) => {
-      const now = week >= ph.from && week <= ph.to, done = week > ph.to;
-      const wk = ph.from === ph.to ? `M${ph.from}` : `M${ph.from}–${ph.to}`;
-      return `<div class="phase ${now ? 'now' : ''} ${done ? 'done' : ''}"><div class="wk">${wk}</div><div class="stack" style="gap:4px">
-        <div class="row between"><h3>${ph.name}</h3><small>${MODES[ph.mode].label} · istirahat ${ph.rest}s</small></div>
-        <small>${esc(ph.focus)}</small>
-        <small>Target: ${ph.target} poin/minggu${ph.finisher ? ' · finisher' : ''}${ph.checkin ? ' · <b>ukur & tes</b>' : ''}</small></div></div>`;
-    }).join('')}</div></section>
-    <details class="acc" open><summary><h3>Aturan main</h3></summary><div class="body">
-      <div class="stack"><b>Poin, bukan jadwal tetap</b><small>Target 3 poin/minggu (Senin–Minggu). Sesi Penuh 20–25 menit = 1 poin. Sesi Kilat 8–10 menit = ½ poin. Usahakan nggak Sesi Penuh dua hari berturut-turut.</small></div>
-      <div class="stack"><b>Kapan latihan</b><small>Pagi: bangun, minum, sesi, mandi. Malam: kalau masih ada tenaga, sebelum mandi atau makan. Pulang larut: skip, ganti Kilat besok pagi. Weekend enak buat 1–2 Sesi Penuh. Tenis dan lari dicatat sebagai kardio.</small></div>
-      <div class="stack"><b>Seberapa berat tiap set</b><small>Berhenti waktu masih sisa ±2 rep dengan form rapi. Lalu tap rasanya: Gampang (sisa ≥4), Pas (sisa 1–3), Mentok (habis atau form rusak).</small></div>
-      <div class="stack"><b>Progressive overload (otomatis)</b><small>
+  const db = d.settings.program === 'db';
+  const o = dbOpts(d);
+  const kgS = String(o.kgStep).replace('.', ',');
+  const progRules = db ? `
+        1) Target rep tercapai → sesi depan +1 rep (semua Gampang +2).<br>
+        2) Semua set tembus batas atas (15) tanpa Mentok → <b>naik beban +${kgS} kg</b>, rep balik ke 10–12.<br>
+        3) Semua set Gampang di tengah rentang → langsung lompat ke batas atas.<br>
+        4) Set pertama di bawah batas bawah, atau Mentok 2 sesi berturut-turut → turun ${kgS} kg.<br>
+        5) Udah ${String(o.maxKg).replace('.', ',')} kg (max) → rep terus naik, turunin pelan 3 detik. Nanti bisa pindah ke mode barbel.<br>
+        6) Minggu 1: set pertama tiap gerakan = tes beban, app geser beban sampai pas. Push-up & plank tetap pakai level.` : `
         1) Target tercapai → sesi depan +1–2 rep (hold +5 detik).<br>
         2) Semua set tembus batas atas tanpa Mentok → naik level, rep balik ke batas bawah.<br>
         3) Semua set Gampang di tengah rentang → langsung lompat ke batas atas.<br>
         4) Set pertama di bawah batas bawah, atau Mentok 2 sesi berturut-turut → turun 1 level.<br>
-        5) Minggu 1: set pertama tiap gerakan = tes level, app geser level sampai pas.</small></div>
-      <div class="stack"><b>Mode volume</b><small>Ringan 2 ronde (kalibrasi, deload, hari capek) · Normal 3 ronde · Plus 4 ronde (muncul saran kalau seminggu nggak ada yang Mentok).</small></div>
-      <div class="stack"><b>Lemak perut & dagu</b><small>Paling ditentukan makan dan langkah harian 7–10 ribu. Latihan ini tugasnya bangun dan jaga otot biar yang turun lemak, bukan otot.</small></div>
-    </div></details>
-    <section class="card tight"><h3>Sesi A & B (gantian otomatis)</h3>
+        5) Minggu 1: set pertama tiap gerakan = tes level, app geser level sampai pas.`;
+  const sesiCard = db ? `<section class="card tight"><h3>Sesi Dumbbell (berpasangan)</h3>
+      ${DB_TEMPLATES.full.map((g, i) => `<small><b>${g.length > 1 ? 'Pasangan ' + (i + 1) : 'Penutup'}:</b> ${g.map((p) => PATTERNS[p].name).join(' + ')}</small>`).join('')}
+      <small>Kerjain gerakan pertama, pindah 15 detik, gerakan kedua, istirahat, ulang sampai set habis. Plat cukup diganti di Pasangan 3 (setelan ringan).</small>
+      <small><b>Kilat:</b> ${DB_TEMPLATES.kilat[0].map((p) => PATTERNS[p].name).join(' · ')}, 2 set.</small></section>`
+    : `<section class="card tight"><h3>Sesi A & B (gantian otomatis)</h3>
       <small><b>A:</b> ${TEMPLATES.full.A.map((p) => PATTERNS[p].name).join(' · ')}</small>
       <small><b>B:</b> ${TEMPLATES.full.B.map((p) => PATTERNS[p].name).join(' · ')}</small>
       <small><b>Kilat:</b> 2 ronde, 3 gerakan (Dorong · Squat/Satu kaki · Core).</small></section>`;
+  view().innerHTML = `
+    <div class="head"><div><p>12 minggu, 4 fase · ${esc(PROGRAMS[d.settings.program].name)}</p><h1>Roadmap</h1></div></div>
+    <section class="card"><div>${ROADMAP.map((ph) => {
+      const now = week >= ph.from && week <= ph.to, done = week > ph.to;
+      const wk = ph.from === ph.to ? `M${ph.from}` : `M${ph.from}–${ph.to}`;
+      return `<div class="phase ${now ? 'now' : ''} ${done ? 'done' : ''}"><div class="wk">${wk}</div><div class="stack" style="gap:4px">
+        <div class="row between"><h3>${ph.name}</h3><small>${db ? DB_MODE_LABEL[ph.mode] : MODES[ph.mode].label} · istirahat ${db ? ph.rest + 15 : ph.rest}s</small></div>
+        <small>${esc((db && ph.focusDb) || ph.focus)}</small>
+        <small>Target: ${ph.target} poin/minggu${ph.finisher ? ' · finisher' : ''}${ph.checkin ? ' · <b>ukur & tes</b>' : ''}</small></div></div>`;
+    }).join('')}</div></section>
+    <details class="acc" open><summary><h3>Aturan main</h3></summary><div class="body">
+      <div class="stack"><b>Poin, bukan jadwal tetap</b><small>Target 3 poin/minggu (Senin–Minggu). Sesi Penuh ${db ? '±30' : '20–25'} menit = 1 poin. Sesi Kilat 8–10 menit = ½ poin. Usahakan nggak Sesi Penuh dua hari berturut-turut. Minggu padat? 2 Sesi Penuh tetap cukup asal konsisten.</small></div>
+      <div class="stack"><b>Kapan latihan</b><small>Pagi: bangun, minum, sesi, mandi. Malam: kalau masih ada tenaga, sebelum mandi atau makan. Pulang larut: skip, ganti Kilat besok pagi. Weekend enak buat 1–2 Sesi Penuh. Tenis dan lari dicatat sebagai kardio.</small></div>
+      <div class="stack"><b>Seberapa berat tiap set</b><small>Berhenti waktu masih sisa ±2 rep dengan form rapi. Lalu tap rasanya: Gampang (sisa ≥4), Pas (sisa 1–3), Mentok (habis atau form rusak).</small></div>
+      <div class="stack"><b>Progressive overload (otomatis)</b><small>${progRules}</small></div>
+      <div class="stack"><b>Mode volume</b><small>${db
+        ? 'Ringan = −1 set tiap gerakan (kalibrasi, deload, hari capek) · Normal = 3 set (lengan 2) · Plus = +1 set (muncul saran kalau seminggu nggak ada yang Mentok).'
+        : 'Ringan 2 ronde (kalibrasi, deload, hari capek) · Normal 3 ronde · Plus 4 ronde (muncul saran kalau seminggu nggak ada yang Mentok).'}</small></div>
+      <div class="stack"><b>Lemak perut & dagu</b><small>Paling ditentukan makan dan langkah harian 7–10 ribu. Latihan ini tugasnya bangun dan jaga otot biar yang turun lemak, bukan otot.</small></div>
+    </div></details>
+    ${sesiCard}`;
   view().onclick = null; view().onchange = null;
 }
 
@@ -197,10 +224,10 @@ export function renderProgress() {
       <div class="stat"><b>${weekPoints(d.sessions)}</b><small>poin minggu ini</small></div>
     </div>
     <section class="card"><h3>Poin per minggu</h3>${barChart(weeks, target)}</section>
-    <section class="card"><h3>Level sekarang</h3><div class="list">${PATTERN_ORDER.map((p) => {
-      const lv = d.levels[p], def = levelDef(p, lv.level);
+    <section class="card"><h3>${d.settings.program === 'db' ? 'Beban & level sekarang' : 'Level sekarang'}</h3><div class="list">${orderFor(d.settings.program).map((p) => {
+      const lv = d.levels[p], def = levelDef(p, lv.level), kg = kgTxt(p, lv);
       return `<div class="row between"><div class="grow"><b>${esc(PATTERNS[p].name)}</b><br><small>${esc(def.name)}${lv.cal ? ' · belum dites' : ''}</small></div>
-        <div style="text-align:right"><span class="tag accent">L${lv.level}/${maxLevel(p)}</span><br><small class="num">${targetText(def, lv.target)}</small></div></div>`;
+        <div style="text-align:right"><span class="tag accent">${kg || `L${lv.level}/${maxLevel(p)}`}</span><br><small class="num">${targetText(def, lv.target)}</small></div></div>`;
     }).join('')}</div></section>
     <section class="card"><h3>Push: rep terbaik per sesi</h3>${lineChart(pushPts)}
       ${pushPts.length ? '<small>Angka turun waktu naik level itu normal: gerakannya lebih berat.</small>' : ''}</section>
@@ -253,20 +280,26 @@ export function renderProgress() {
 // ================= GERAKAN =================
 export function renderMoves() {
   const d = load();
+  const db = d.settings.program === 'db';
+  const o = dbOpts(d);
   view().innerHTML = `
-    <div class="head"><div><p>8 pola gerak, semua tanpa alat</p><h1>Gerakan</h1></div></div>
-    <small>Tiap pola punya tangga level. Level sekarang ditandai. Ketuk pola buat lihat animasi & cara.</small>
-    ${PATTERN_ORDER.map((p) => {
-      const P = PATTERNS[p], cur = d.levels[p].level;
-      return `<details class="acc" data-p="${p}"><summary><div class="grow"><h3>${esc(P.name)}</h3><small>${esc(P.muscles)}</small></div><span class="tag accent">L${cur}</span></summary>
-      <div class="body">${P.note ? `<div class="banner">${esc(P.note)}</div>` : ''}${P.levels.map((L, i) => `
-        <div class="lvl ${i + 1 === cur ? 'current' : ''}"><div class="figbox" data-anim="${L.anim}" data-i="${i}"></div><div>
-          <div class="row between"><b>L${i + 1} · ${esc(L.name)}</b></div>
+    <div class="head"><div><p>${db ? 'Program dumbbell · 9 gerakan' : '8 pola gerak, semua tanpa alat'}</p><h1>Gerakan</h1></div></div>
+    <small>${db ? 'Gerakan dumbbell naik lewat beban (atur kg di sini kalau perlu). Push-up & plank tetap pakai tangga level.' : 'Tiap pola punya tangga level.'} Ketuk gerakan buat lihat animasi & cara.</small>
+    ${orderFor(d.settings.program).map((p) => {
+      const P = PATTERNS[p], lv = d.levels[p], cur = lv.level, kg = kgTxt(p, lv);
+      return `<details class="acc" data-p="${p}"><summary><div class="grow"><h3>${esc(P.name)}</h3><small>${esc(P.muscles)}</small></div><span class="tag accent">${kg || 'L' + cur}</span></summary>
+      <div class="body">${P.note && !db ? `<div class="banner">${esc(P.note)}</div>` : ''}${P.levels.map((L, i) => `
+        <div class="lvl ${i + 1 === cur && !kg ? 'current' : ''}"><div class="figbox" data-anim="${L.anim}" data-i="${i}"></div><div>
+          <div class="row between"><b>${kg ? '' : `L${i + 1} · `}${esc(L.name)}</b></div>
           <small>${L.kind === 'hold' ? 'Tahan' : 'Rep'} ${L.range[0]}–${L.range[1]}${L.kind === 'hold' ? ' dtk' : ''}${L.side ? ' per sisi' : ''}${L.setup ? ' · ' + esc(L.setup) : ''}</small>
           <ul>${L.cues.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
           <small>Hindari: ${esc(L.mistake)}</small>
+          ${kg ? `<div class="row" style="margin-top:8px"><button class="btn small" data-act="kg" data-p="${p}" data-v="-0.5" ${lv.kg <= o.minKg ? 'disabled' : ''}>−0,5</button>
+            <span class="tag accent">${kg}</span>
+            <button class="btn small" data-act="kg" data-p="${p}" data-v="0.5" ${lv.kg >= o.maxKg ? 'disabled' : ''}>+0,5</button></div>` : ''}
           <div class="row" style="margin-top:8px"><a class="btn small ghost" href="${ytLink(L)}" target="_blank" rel="noopener">▶ Video</a>
-          ${i + 1 === cur ? '<span class="tag accent">Level sekarang</span>' : `<button class="btn small" data-act="use" data-p="${p}" data-l="${i + 1}">Pakai level ini</button>`}</div>
+          ${kg ? ''
+            : i + 1 === cur ? '<span class="tag accent">Level sekarang</span>' : `<button class="btn small" data-act="use" data-p="${p}" data-l="${i + 1}">Pakai level ini</button>`}</div>
         </div></div>`).join('')}</div></details>`;
     }).join('')}`;
   // Animasi cuma jalan buat pola yang dibuka (hemat baterai).
@@ -279,11 +312,16 @@ export function renderMoves() {
     });
   });
   view().onclick = (e) => {
-    const t = e.target.closest('[data-act="use"]');
+    const t = e.target.closest('[data-act="use"],[data-act="kg"]');
     if (!t) return;
-    const p = t.dataset.p, l = +t.dataset.l;
-    update((x) => (x.levels[p] = setLevel(x.levels[p], p, l)));
-    toast(`${PATTERNS[p].name}: pakai L${l}.`);
+    const p = t.dataset.p;
+    if (t.dataset.act === 'kg') {
+      update((x) => (x.levels[p] = { ...setKg(x.levels[p], x.levels[p].kg + +t.dataset.v, dbOpts(x)), cal: false }));
+    } else {
+      const l = +t.dataset.l;
+      update((x) => (x.levels[p] = setLevel(x.levels[p], p, l)));
+      toast(`${PATTERNS[p].name}: pakai L${l}.`);
+    }
     const open = [...view().querySelectorAll('details[open]')].map((x) => x.dataset.p);
     renderMoves();
     open.forEach((q) => { const det = view().querySelector(`details[data-p="${q}"]`); if (det) det.open = true; });
@@ -297,16 +335,26 @@ export function renderSettings() {
   const s = d.settings;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   view().innerHTML = `
-    <div class="head"><div><p>Gerak v1</p><h1>Setelan</h1></div></div>
+    <div class="head"><div><p>Gerak v2</p><h1>Setelan</h1></div></div>
     ${standalone ? '' : `<section class="card tight"><h3>Pasang di iPhone</h3>
       <small>Buka di Safari → tombol Share (kotak dengan panah) → <b>Add to Home Screen</b>. Setelah itu app jalan full-screen dan tetap bisa dibuka tanpa internet.</small></section>`}
+    <section class="card">
+      <label class="field">Program
+        <select id="program">${Object.entries(PROGRAMS).map(([k, pr]) => `<option value="${k}" ${s.program === k ? 'selected' : ''}>${esc(pr.name)}</option>`).join('')}</select></label>
+      <small>${esc(PROGRAMS[s.program].desc)}. Ganti program nggak ngehapus level/beban yang lain.</small>
+      ${s.program === 'db' ? `<div class="grid2">
+        <label class="field">Naik beban per langkah
+          <select id="kgStep">${[0.5, 1, 1.25, 1.5, 2, 2.5].map((v) => `<option value="${v}" ${s.kgStep === v ? 'selected' : ''}>${String(v).replace('.', ',')} kg</option>`).join('')}</select></label>
+        <label class="field">Max per dumbbell (kg)<input id="maxKg" type="number" step="0.5" min="2" inputmode="decimal" value="${s.maxKg}"></label>
+      </div><small>Naik beban = plat terkecil yang lo punya, per dumbbell.</small>` : ''}
+    </section>
     <section class="card">
       <label class="field">Nama panggilan (opsional)<input id="nama" value="${esc(d.profile.nama)}" maxlength="20" placeholder="Nama panggilan"></label>
       <label class="switch"><span>Aba-aba suara<br><small>"Istirahat, berikutnya push-up…"</small></span><input type="checkbox" id="voice" ${s.voice ? 'checked' : ''}></label>
       <label class="switch"><span>Beep hitung mundur<br><small>Ikut tombol silent iPhone</small></span><input type="checkbox" id="beep" ${s.beep ? 'checked' : ''}></label>
       <label class="switch"><span>Finisher di fase Bangun & Pertajam</span><input type="checkbox" id="finisher" ${s.finisher ? 'checked' : ''}></label>
-      <label class="field">Istirahat antar gerakan
-        <select id="restSec"><option value="0">Auto (ikut fase)</option>${[30, 45, 60, 90].map((v) => `<option value="${v}" ${s.restSec === v ? 'selected' : ''}>${v} detik</option>`).join('')}</select></label>
+      <label class="field">${s.program === 'db' ? 'Istirahat antar pasangan' : 'Istirahat antar gerakan'}
+        <select id="restSec"><option value="0">Auto (ikut fase)</option>${[30, 45, 60, 75, 90].map((v) => `<option value="${v}" ${s.restSec === v ? 'selected' : ''}>${v} detik</option>`).join('')}</select></label>
       <label class="field">Mode default
         <select id="mode"><option value="auto">Auto (ikut fase)</option>${Object.entries(MODES).map(([k, m]) => `<option value="${k}" ${s.mode === k ? 'selected' : ''}>${m.label} · ${m.rounds} ronde</option>`).join('')}</select></label>
     </section>
@@ -333,6 +381,12 @@ export function renderSettings() {
     if (['voice', 'beep', 'finisher'].includes(id)) set(id, e.target.checked);
     if (id === 'restSec') set(id, +e.target.value);
     if (id === 'mode') set(id, e.target.value);
+    if (id === 'program') { set(id, e.target.value); renderSettings(); }
+    if (id === 'kgStep') set(id, +e.target.value);
+    if (id === 'maxKg') {
+      const v = parseFloat(e.target.value);
+      if (Number.isFinite(v) && v >= 2) set(id, v); else toast('Isi angka ≥ 2.');
+    }
     if (id === 'imFile' && e.target.files[0]) {
       e.target.files[0].text().then((txt) => doImport(txt));
     }

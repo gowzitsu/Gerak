@@ -154,6 +154,7 @@ details.acc > .body { padding: 0 16px 16px; display: flex; flex-direction: colum
 .fig-floor { fill: var(--line); opacity: .55; }
 .fig-prop { fill: var(--line); }
 .fig-mat { fill: var(--card2); stroke: var(--line); }
+.fig-db { fill: var(--accent); stroke: var(--fg); stroke-width: 1.2; }
 
 /* ---------- chart ---------- */
 .chart { width: 100%; height: auto; display: block; overflow: visible; }
