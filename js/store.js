@@ -3,14 +3,14 @@ import { initLevels } from './progression.js';
 import { PATTERNS } from './exercises.js';
 
 const KEY = 'gerak.v1';
-export const VERSION = 2; // v2: program dumbbell (settings.program, kg per pola)
+export const VERSION = 3; // v2: program dumbbell · v3: mode satu beban + tangga variasi dumbbell
 
 export function defaults() {
   return {
     version: VERSION,
     profile: { nama: '' },
     startDate: null,
-    settings: { voice: true, beep: true, restSec: 0, mode: 'auto', finisher: true, program: 'db', kgStep: 1, maxKg: 10 },
+    settings: { voice: true, beep: true, restSec: 0, mode: 'auto', finisher: true, program: 'db', kgStep: 1, maxKg: 10, loadMode: 'one', dbKg: 6 },
     levels: initLevels(),
     sessions: [],
     metrics: [],
@@ -24,8 +24,10 @@ function migrate(d) {
   const out = { ...base, ...d, settings: { ...base.settings, ...(d.settings || {}) }, profile: { ...base.profile, ...(d.profile || {}) } };
   out.levels = { ...base.levels, ...(d.levels || {}) };
   for (const p of Object.keys(PATTERNS)) {
-    if (!out.levels[p]) out.levels[p] = base.levels[p];
-    else if (PATTERNS[p].load === 'db' && !Number.isFinite(out.levels[p].kg)) out.levels[p] = { ...out.levels[p], kg: PATTERNS[p].kg0 };
+    const isDbP = PATTERNS[p].load === 'db';
+    // v3 ganti isi level dumbbell (jadi tangga variasi) → state dumbbell lama dikalibrasi ulang.
+    if (!out.levels[p] || (isDbP && (d.version || 1) < 3)) out.levels[p] = base.levels[p];
+    else if (isDbP && !Number.isFinite(out.levels[p].kg)) out.levels[p] = { ...out.levels[p], kg: PATTERNS[p].kg0 };
   }
   out.sessions = Array.isArray(d.sessions) ? d.sessions : [];
   out.metrics = Array.isArray(d.metrics) ? d.metrics : [];
@@ -54,7 +56,12 @@ export function save(d = cache) {
 
 // Opsi progresi beban dari setelan.
 export function dbOpts(d = load()) {
-  return { kgStep: d.settings.kgStep || 1, maxKg: d.settings.maxKg || 10, minKg: 1 };
+  return { kgStep: d.settings.kgStep || 1, maxKg: d.settings.maxKg || 10, minKg: 1, oneKg: d.settings.loadMode !== 'per' };
+}
+
+// Beban yang dipakai satu gerakan dumbbell (mode satu beban = beban bersama).
+export function kgFor(p, d = load()) {
+  return d.settings.loadMode !== 'per' ? d.settings.dbKg : d.levels[p].kg;
 }
 
 export function update(fn) {

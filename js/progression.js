@@ -28,7 +28,9 @@ export function initLevels() {
 
 // ---------- progresi beban (program dumbbell) ----------
 // opts: kgStep = kenaikan plat per dumbbell, maxKg = batas dumbbell, minKg = beban paling ringan.
-export const DB_OPTS = { kgStep: 1, maxKg: 10, minKg: 1 };
+// oneKg: true = semua gerakan dumbbell satu beban → progresi lewat level (sama kayak bodyweight).
+export const DB_OPTS = { kgStep: 1, maxKg: 10, minKg: 1, oneKg: false };
+const perKg = (p, o) => isDb(p) && !o?.oneKg;
 const rk = (kg) => Math.round(kg * 100) / 100;
 
 export function setKg(state, kg, opts = DB_OPTS) {
@@ -37,7 +39,7 @@ export function setKg(state, kg, opts = DB_OPTS) {
 }
 
 function calibrateDb(state, p, val, o) {
-  const def = levelDef(p, 1);
+  const def = levelDef(p, state.level);
   const [lo, hi] = def.range;
   const t = (kg) => loadText(def, kg);
   if (val > hi) {
@@ -60,7 +62,7 @@ function calibrateDb(state, p, val, o) {
 }
 
 function afterSessionDb(state, p, sets, o) {
-  const def = levelDef(p, 1);
+  const def = levelDef(p, state.level);
   const [lo, hi] = def.range;
   const t = (kg) => loadText(def, kg);
   const done = sets.filter((s) => s.kg === state.kg && Number.isFinite(s.val));
@@ -114,7 +116,7 @@ function afterSessionDb(state, p, sets, o) {
 // Return state baru + pesan, atau null kalau bukan mode kalibrasi.
 export function calibrate(state, p, val, opts) {
   if (!state.cal) return null;
-  if (isDb(p)) return calibrateDb(state, p, val, { ...DB_OPTS, ...opts });
+  if (perKg(p, opts)) return calibrateDb(state, p, val, { ...DB_OPTS, ...opts });
   const def = levelDef(p, state.level);
   const [lo, hi] = def.range;
   if (val > hi && state.level < maxLevel(p)) {
@@ -133,7 +135,7 @@ export function calibrate(state, p, val, opts) {
 
 // Evaluasi setelah sesi. sets = [{val, feel, level}] untuk satu pola.
 export function afterSession(state, p, sets, opts) {
-  if (isDb(p)) return afterSessionDb(state, p, sets, { ...DB_OPTS, ...opts });
+  if (perKg(p, opts)) return afterSessionDb(state, p, sets, { ...DB_OPTS, ...opts });
   const done = sets.filter((s) => s.level === state.level && Number.isFinite(s.val));
   if (!done.length) return { state, change: 'none', msg: '' };
   const def = levelDef(p, state.level);
@@ -191,4 +193,25 @@ export function afterSession(state, p, sets, opts) {
 export function setLevel(state, p, level) {
   const l = clamp(level, 1, maxLevel(p));
   return { ...state, level: l, target: levelDef(p, l).range[0], stall: 0, cal: false };
+}
+
+// ---------- mode satu beban: naik beban semua gerakan sekaligus ----------
+export const DB_PATTERNS = () => Object.keys(PATTERNS).filter(isDb);
+
+// Berapa gerakan dumbbell yang udah di level tertinggi (dan bukan lagi kalibrasi).
+export function maxedCount(levels) {
+  return DB_PATTERNS().filter((p) => levels[p] && !levels[p].cal && levels[p].level >= maxLevel(p)).length;
+}
+
+// Beban naik → tiap gerakan dumbbell turun 1 level biar tetap kekejar.
+export function bumpAll(levels, kg, opts = DB_OPTS) {
+  const o = { ...DB_OPTS, ...opts };
+  const nkg = rk(Math.min(o.maxKg, kg + o.kgStep));
+  const out = { ...levels };
+  for (const p of DB_PATTERNS()) {
+    const st = levels[p] || initState(p);
+    const level = Math.max(1, st.level - 1);
+    out[p] = { ...st, level, target: levelDef(p, level).range[0], stall: 0, cal: false };
+  }
+  return { levels: out, kg: nkg };
 }

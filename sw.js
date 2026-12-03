@@ -1,5 +1,5 @@
 // Cache-first biar app jalan offline. Naikkan VERSION tiap rilis.
-const VERSION = 'gerak-v2.0.1';
+const VERSION = 'gerak-v2.1.0';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/views.js', 'js/player.js', 'js/figure.js', 'js/exercises.js',

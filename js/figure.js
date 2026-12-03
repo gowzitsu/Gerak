@@ -163,6 +163,15 @@ export const ANIMS = {
   dbRaise: { db: 1, props: [{ wall: 60 }], poses: [
     { view: 'front', hip: [100, 68], T: -84, U: 88, F: 85, hand2: [68, 50], H: 95, S: 92, H2: 85, S2: 88 },
     { U: -5, F: -12 }], tempo: [1.1, 0.4, 2, 0.4] },
+  dbBulgarian: { db: 2, props: [{ box: [18, 90, 34, 28] }], poses: [
+    { hip: [92, 72], T: -86, U: 92, F: 90, foot: [108, 118], foot2: [48, 88] },
+    { hip: [86, 95], T: -80 }] },
+  dbSlRdl: { db: 2, poses: [
+    { hip: [100, 68], T: -90, U: 90, F: 90, foot: [104, 118], foot2: null, H2: 100, S2: 100 },
+    { hip: [92, 74], T: -12, N: -5, H2: 172, S2: 172 }], tempo: [1.8, 0.3, 1.2, 0.4] },
+  dbRaiseBent: { db: 2, poses: [
+    { view: 'front', hip: [100, 68], T: -90, U: 85, F: 92, U2: 95, F2: 88, H: 95, S: 92, H2: 85, S2: 88 },
+    { U: -5, F: 70, U2: 185, F2: 110 }], tempo: [1.1, 0.4, 2, 0.4] },
   // --- pemanasan & finisher ---
   march: { seq: [
     { ...MARCH_BASE, h: 0.1 },

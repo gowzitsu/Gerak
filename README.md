@@ -27,8 +27,12 @@ Ada dua program (pilih di **Setelan → Program**):
 - Mode: Ringan = −1 set tiap gerakan, Normal, Plus = +1 set.
 - Kilat: Squat · Row · Push-up, 2 set.
 
+## Mode beban (Setelan → Beban)
+- **Satu setelan** (default): semua gerakan dumbbell pakai satu beban (default 2×6 kg), plat nggak diganti selama latihan. Tiap gerakan punya tangga variasi, misalnya squat → tempo squat → Bulgarian → tempo Bulgarian, RDL → tempo → RDL satu kaki, curl: hammer → biceps → tempo, side raise: siku 90° → tempo → satu tangan. Progresinya ikut aturan level. Kalau ≥4 gerakan udah di level tertinggi, tab Hari ini nyaranin naik beban semua (tiap gerakan turun 1 level).
+- **Per gerakan**: tiap gerakan punya kg sendiri dan naik lewat beban (aturan di bawah), level dikunci.
+
 ## Aturan progresi
-**Dumbbell** (rep dulu, baru beban):
+**Dumbbell, mode per gerakan** (rep dulu, baru beban):
 1. Target tercapai → +1 rep (semua Gampang +2).
 2. Semua set tembus 15 tanpa Mentok → naik beban (Setelan: 0,5–2,5 kg per langkah), rep balik ke 10.
 3. Set pertama di bawah batas bawah, atau Mentok 2 sesi berturut-turut → turun beban.

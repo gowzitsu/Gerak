@@ -2,10 +2,12 @@
 import { PATTERNS, levelDef, maxLevel, targetText, ytLink, isDb, loadText, fmtKg } from './exercises.js';
 import { buildSession, phaseFor, weekIndex, ymd, POINTS } from './program.js';
 import { afterSession, calibrate, setLevel, setKg, FEELS, stepFor } from './progression.js';
-import { load, update, dbOpts } from './store.js';
+import { load, update, dbOpts, kgFor } from './store.js';
 
 // "2×7,5 kg" kalau pola dumbbell, kosong kalau bodyweight.
-const kgOf = (p, lv) => (isDb(p) ? loadText(levelDef(p, 1), lv.kg) : '');
+const kgOf = (p, lv) => (isDb(p) ? loadText(levelDef(p, lv.level), dbOpts().oneKg ? load().settings.dbKg : lv.kg) : '');
+// Mode beban per gerakan (kg tiap gerakan beda, level dikunci).
+const perKg = (p) => isDb(p) && !dbOpts().oneKg;
 import { mountFigure } from './figure.js';
 
 const DRAFT = 'gerak.draft';
@@ -226,7 +228,7 @@ function renderRest(st) {
       <div class="eyebrow">Berikutnya${label}</div>
       <h3>${esc(def.name)}</h3><small>${kg ? `<b>${kg}</b> · ` : ''}${targetText(def, lv.target)}${def.setup ? ' · ' + esc(def.setup) : ''}</small></div></div>`;
     spoken = `${st.swap ? 'Pindah.' : 'Istirahat.'} Berikutnya, ${def.name}${kg ? ', ' + fmtKg(lv.kg).replace(',', ' koma ') + ' kilo' : ''}, ${lv.target} ${def.kind === 'hold' ? 'detik' : 'kali'}${def.side ? ' per sisi' : ''}.`;
-    if (kg) {
+    if (kg && perKg(nx.pattern)) {
       // Bandingkan sama beban yang beneran lagi dipegang (set terakhir yang dicatat).
       const prev = prevDbSet(P.plan.steps.indexOf(nx));
       const prevKg = P.held || (prev ? kgOf(prev.pattern, P.lv[prev.pattern]) : '');
@@ -289,15 +291,15 @@ function renderSet(st) {
     ? `Pasangan ${st.group}/${st.groups} · Set ${st.round}/${st.rounds}`
     : `Ronde ${st.round}/${st.rounds} · Gerakan ${st.idx}/${st.count}`;
   const o = dbOpts();
-  const ctl = db
+  const ctl = perKg(p)
     ? `<button class="btn small" data-act="kgDown" ${lv.kg <= o.minKg ? 'disabled' : ''}>− 0,5 kg</button>
       <button class="btn small" data-act="kgUp" ${lv.kg >= o.maxKg ? 'disabled' : ''}>+ 0,5 kg</button>`
     : `<button class="btn small" data-act="lvlDown" ${lv.level <= 1 ? 'disabled' : ''}>− Ringan</button>
       <button class="btn small" data-act="lvlUp" ${lv.level >= maxLevel(p) ? 'disabled' : ''}>Berat +</button>`;
   const meta = db
-    ? `${esc(PATTERNS[p].muscles)}<br><span class="tag accent">${kgOf(p, lv)}</span> target <b>${targetText(def, lv.target)}</b>`
+    ? `${esc(PATTERNS[p].muscles)}<br><span class="tag accent">${kgOf(p, lv)}</span>${o.oneKg ? ` L${lv.level}/${maxLevel(p)} ·` : ''} target <b>${targetText(def, lv.target)}</b>`
     : `${esc(PATTERNS[p].name)} · L${lv.level}/${maxLevel(p)} · target <b>${targetText(def, lv.target)}</b>`;
-  const calMsg = db
+  const calMsg = perKg(p)
     ? 'Set tes: kerjain sampai sisa ±2 rep dengan form rapi, isi rep aslinya. Beban disesuaikan otomatis.'
     : `Set tes: ${isHold ? 'tahan sampai hampir nggak kuat (form tetap rapi)' : 'kerjain sampai sisa ±2 rep dengan form rapi'}, isi angka aslinya. Level disesuaikan otomatis.`;
 
@@ -324,7 +326,7 @@ function renderSet(st) {
 function logSet(val, feel) {
   const st = P.step(), p = st.pattern, lv = P.lv[p];
   const set = { val, feel, level: lv.level, round: st.round };
-  if (isDb(p)) { set.kg = lv.kg; P.held = kgOf(p, lv); }
+  if (isDb(p)) { set.kg = kgFor(p); P.held = kgOf(p, lv); }
   (P.rec[p] ??= { pattern: p, sets: [] }).sets.push(set);
   P.lastMsg = null;
   const cal = calibrate(lv, p, val, dbOpts());
@@ -332,7 +334,7 @@ function logSet(val, feel) {
     P.lv[p] = cal.state;
     P.lastMsg = { text: cal.msg, down: cal.change === 'down' };
   } else if (feel === 'mentok' && val < lv.target) {
-    P.lastMsg = { text: isDb(p) ? 'Santai, set berikutnya target sama. Kalau masih mentok, kurangi 0,5 kg.' : 'Santai, ronde berikutnya target sama. Kalau masih mentok, pakai "Lebih ringan".', down: true };
+    P.lastMsg = { text: perKg(p) ? 'Santai, set berikutnya target sama. Kalau masih mentok, kurangi 0,5 kg.' : 'Santai, ronde berikutnya target sama. Kalau masih mentok, pakai "Lebih ringan".', down: true };
   } else if (feel === 'gampang' && val >= lv.target) {
     P.lastMsg = { text: `Mantap. Ronde berikutnya boleh coba ${val + stepFor(levelDef(p, lv.level))}.` };
   }
@@ -369,7 +371,7 @@ function renderSummary() {
         const vals = r.sets.map((s) => s.val).join(' · ') || '–';
         const kgs = [...new Set(r.sets.filter((s) => s.kg !== undefined).map((s) => s.kg))].map((k) => loadText(def, k)).join(' → ');
         const cls = r.change === 'down' ? 'down' : '';
-        const nextTxt = isDb(r.p) ? `${kgOf(r.p, r.state)}, ${targetText(def, r.state.target)}` : `${esc(def.name)}, ${targetText(def, r.state.target)}`;
+        const nextTxt = perKg(r.p) ? `${kgOf(r.p, r.state)}, ${targetText(def, r.state.target)}` : `${esc(def.name)}, ${targetText(def, r.state.target)}`;
         return `<div class="sum-row"><b>${esc(PATTERNS[r.p].name)}</b><span class="num muted">${kgs ? kgs + ' · ' : ''}${vals}</span>
           ${r.msg ? `<span class="chg ${cls}">${esc(r.msg)}</span>` : `<span class="chg muted">Sesi depan: ${nextTxt}</span>`}</div>`;
       }).join('')}
