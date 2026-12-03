@@ -1,5 +1,5 @@
 // Cache-first biar app jalan offline. Naikkan VERSION tiap rilis.
-const VERSION = 'gerak-v2.0.0';
+const VERSION = 'gerak-v2.0.1';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/views.js', 'js/player.js', 'js/figure.js', 'js/exercises.js',
@@ -8,7 +8,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' = ambil langsung dari server, bukan HTTP cache (GitHub Pages cache ±10 menit).
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
